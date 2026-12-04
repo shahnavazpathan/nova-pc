@@ -1,0 +1,34 @@
+{
+  "name": "Nova",
+  "theme": "dark",
+  "provider": "auto",
+  "ollama_url": "http://127.0.0.1:11434",
+  "model": "phi3:mini",
+  "temperature": 0.4,
+  "num_ctx": 2048,
+  "max_tokens": 512,
+  "online": {
+    "enabled": false,
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key": "",
+    "model": "llama-3.1-8b-instant"
+  },
+  "voice": {
+    "enabled": true,
+    "tts": true,
+    "rate": 0,
+    "stt_model": "base.en",
+    "wake_word": false,
+    "wake_model": "hey_jarvis",
+    "hotkey": "ctrl+alt+space"
+  },
+  "ui": {
+    "port": 8765,
+    "open_window": true
+  },
+  "safe_mode": true,
+  "search_engine": "https://www.google.com/search?q=",
+  "music_service": "youtube",
+  "personality": "You are {name}, a concise, friendly desktop assistant. Answer in 1-2 short sentences unless the user asks for detail. Never invent actions you did not take.",
+  "history_limit": 40
+}

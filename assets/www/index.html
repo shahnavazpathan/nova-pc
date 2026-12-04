@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nova PC</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <button class="icon-btn" id="clearBtn" data-icon="plus" aria-label="New chat" title="New chat"></button>
+  <button class="title" id="titleBtn" title="Settings">
+    <span id="aname">Nova</span>
+    <span class="sub" id="modelName">No model</span>
+  </button>
+  <button class="switch" id="voiceSw" role="switch" aria-checked="true" aria-label="Spoken replies" title="Spoken replies">
+    <span class="knob"></span><span class="lbl" id="voiceLbl">Voice</span>
+  </button>
+</header>
+
+<main>
+  <!-- CHAT -->
+  <section id="v-chat" class="view">
+    <div id="msgs" class="msgs"></div>
+    <div id="empty" class="empty">
+      <h1 id="hello">How can I help?</h1>
+      <div class="suggest">
+        <button data-q="Open Chrome"><b>Open Chrome</b><span>launch an app</span></button>
+        <button data-q="Play Kesariya on YouTube"><b>Play a song</b><span>on YouTube</span></button>
+        <button data-q="Set a timer for 5 minutes"><b>Set a timer</b><span>for 5 minutes</span></button>
+        <button data-q="System info"><b>System info</b><span>RAM, disk, CPU</span></button>
+      </div>
+    </div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <textarea id="inp" rows="1" placeholder="Message Nova"></textarea>
+        <div class="composer-row">
+          <button class="pill-btn model-pick" id="modelPick" aria-label="Choose model"><span id="modelPickName">No model</span><span class="caret"></span></button>
+          <span class="grow"></span>
+          <button class="icon-btn" id="micBtn" data-icon="mic" aria-label="Speak" title="Speak (5 seconds)"></button>
+          <button class="send" id="sendBtn" data-icon="send" aria-label="Send"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VOICE -->
+  <section id="v-voice" class="view hide">
+    <div class="hero">
+      <button id="bigPower" class="orb-btn" aria-label="Talk"><span class="ring"></span><span id="bigIcon"></span></button>
+      <div id="pwLabel" class="pw-label">Tap to talk</div>
+      <div id="vStatus" class="muted">5 seconds of speech, then Nova answers</div>
+      <div id="wave" class="wave hide"><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="vHeard" class="v-heard"></div>
+      <div id="vReply" class="v-reply"></div>
+      <button class="btn" id="talkBtn" data-icon="mic">Talk</button>
+      <button class="btn" id="wakeBtn">Enable "Hey Nova"</button>
+    </div>
+    <h3 class="sec">Setup</h3>
+    <div id="checklist" class="group"></div>
+    <h3 class="sec">Try saying</h3>
+    <div class="chips wrap" id="tryList">
+      <button data-q="Open Notepad">Open Notepad</button>
+      <button data-q="Play Arijit Singh">Play Arijit Singh</button>
+      <button data-q="Volume up">Volume up</button>
+      <button data-q="Set a timer for 10 minutes">Timer 10 min</button>
+      <button data-q="What's in my clipboard?">Read clipboard</button>
+      <button data-q="Take a screenshot">Screenshot</button>
+      <button data-q="Lock the PC">Lock the PC</button>
+    </div>
+    <p class="fine">Speech input and the wake word are optional. Without them, use the mic button or type. Spoken replies use the built-in Windows voice.</p>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="v-settings" class="view hide">
+    <h3 class="sec">Assistant</h3>
+    <div class="group form">
+      <label class="field"><span>Name</span><input id="s-name" maxlength="16" placeholder="Nova"></label>
+      <label class="field"><span>Theme</span>
+        <select id="s-theme"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+      <label class="field col"><span>Personality</span><textarea id="s-personality" rows="3" placeholder="Talk like a friendly teacher."></textarea></label>
+    </div>
+
+    <h3 class="sec">Brain</h3>
+    <div class="group form">
+      <label class="field"><span>Provider</span>
+        <select id="s-provider">
+          <option value="auto">Auto (local, then online)</option>
+          <option value="ollama">Local only (Ollama)</option>
+          <option value="openai">Online only</option>
+        </select></label>
+      <label class="field"><span>Model</span><select id="s-model"></select></label>
+      <label class="field"><span>Ollama URL</span><input id="s-ollama" placeholder="http://127.0.0.1:11434"></label>
+      <label class="field"><span>Safe mode (confirm close/lock)</span><input type="checkbox" id="s-safe" class="tg"></label>
+    </div>
+    <button class="btn ghost wide" id="refreshModels" data-icon="refresh">Refresh model list</button>
+    <p class="fine">Local models come from Ollama. On this PC a 1–3B model (phi3:mini, qwen2.5:3b) is the realistic choice.</p>
+
+    <h3 class="sec">Online fallback</h3>
+    <div class="group form">
+      <label class="field"><span>Enable online fallback</span><input type="checkbox" id="s-online" class="tg"></label>
+      <label class="field"><span>Base URL</span><input id="s-online-base" placeholder="https://api.groq.com/openai/v1"></label>
+      <label class="field"><span>Model</span><input id="s-online-model" placeholder="llama-3.1-8b-instant"></label>
+      <label class="field"><span>API key</span><input id="s-online-key" type="password" placeholder="not set"></label>
+    </div>
+    <p class="fine">Any OpenAI-compatible endpoint works (Groq, OpenRouter, OpenAI). The key is stored only in <b>%APPDATA%\NovaPC\config.json</b> on this PC.</p>
+
+    <h3 class="sec">Voice</h3>
+    <div class="group form">
+      <label class="field"><span>Speak replies</span><input type="checkbox" id="s-tts" class="tg"></label>
+      <label class="field col"><span>Voice speed <b id="rateV">normal</b></span><input type="range" id="s-rate" min="-5" max="5" step="1"></label>
+      <label class="field"><span>Speech model</span>
+        <select id="s-stt"><option value="tiny.en">tiny.en (fastest)</option><option value="base.en">base.en</option><option value="small.en">small.en (better)</option></select></label>
+    </div>
+
+    <h3 class="sec">Search &amp; music</h3>
+    <div class="group form">
+      <label class="field col"><span>Search engine URL</span><input id="s-search" placeholder="https://www.google.com/search?q="></label>
+      <label class="field"><span>Music service</span>
+        <select id="s-music"><option value="youtube">YouTube</option><option value="ytmusic">YouTube Music</option><option value="spotify">Spotify</option></select></label>
+    </div>
+
+    <button class="btn primary wide" id="saveBtn" data-icon="check">Save settings</button>
+    <h3 class="sec">Data</h3>
+    <div class="group">
+      <button class="row-link danger" id="clearChatsBtn"><div class="tx"><b>Delete all chats</b><small>Notes are kept</small></div></button>
+      <button class="row-link" id="quitBtn"><div class="tx"><b>Quit Nova</b><small>Stops the local server</small></div></button>
+    </div>
+    <p class="fine">Nova PC runs on this PC. Chats and notes stay in <b>%APPDATA%\NovaPC</b>. Internet is used only for web search, media, or when you enable the online fallback.</p>
+  </section>
+
+  <!-- NOTES -->
+  <section id="v-notes" class="view hide">
+    <div class="addrow">
+      <input id="noteInp" placeholder="New note">
+      <button class="send" id="addNoteBtn" data-icon="plus" aria-label="Add note"></button>
+    </div>
+    <h3 class="sec">Notes</h3>
+    <div id="noteList" class="group"></div>
+    <p class="fine">You can also say “note that I parked on level 2”.</p>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-t="chat" class="on"><span data-icon="chat"></span>Chat</button>
+  <button data-t="voice"><span data-icon="speaker"></span>Voice</button>
+  <button data-t="notes"><span data-icon="note"></span>Notes</button>
+  <button data-t="settings"><span data-icon="gear"></span>Settings</button>
+</nav>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

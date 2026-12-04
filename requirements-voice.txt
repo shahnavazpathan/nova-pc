@@ -1,0 +1,5 @@
+# Optional: microphone input and "Hey Nova" wake word
+faster-whisper>=1.0.0
+sounddevice>=0.4.6
+openwakeword>=0.6.0
+onnxruntime>=1.16.0

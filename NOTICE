@@ -1,0 +1,14 @@
+# NOTICE
+
+Nova PC reuses the visual design of **Pocket AI**:
+
+- https://github.com/shahnavazpathan/pocket-ai
+- Copyright (c) 2026 shahnavazpathan
+- Licensed under the MIT License
+
+`assets/www/app.css` is copied from Pocket AI's `assets/www/app.css`.
+`assets/www/index.html` and `assets/www/app.js` are adapted from Pocket AI's
+WebView UI for a Windows desktop app.
+
+Pocket AI's Android code (Java, JNI, services) is not included here; Nova PC is
+an independent Windows implementation.

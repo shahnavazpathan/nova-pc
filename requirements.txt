@@ -1,0 +1,5 @@
+# Nova PC has no required third-party Python packages.
+#
+# Optional extras:
+#   pip install -r requirements-voice.txt
+#   pip install -r requirements-ocr.txt
