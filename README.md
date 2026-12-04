@@ -1,5 +1,7 @@
 # Nova PC
 
+[![Latest release](https://img.shields.io/github/v/release/shahnavazpathan/nova-pc)](https://github.com/shahnavazpathan/nova-pc/releases)
+
 A small, local-first desktop assistant for Windows — chat, voice and real PC actions.
 It reuses the dark chat look of [pocket-ai](https://github.com/shahnavazpathan/pocket-ai),
 but runs natively on Windows with Python and a local LLM.

@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build release zip
+        run: |
+          set -euo pipefail
+          NAME="nova-pc-${GITHUB_REF_NAME}.zip"
+          git archive --format=zip --output="$NAME" HEAD
+          sha256sum "$NAME" > "$NAME.sha256"
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Nova PC ${{ github.ref_name }}
+          body: |
+            Local-first Windows assistant with a pocket-ai style chat UI.
+
+            ## Quick start
+
+            1. Download `nova-pc-${{ github.ref_name }}.zip` below and extract it.
+            2. Install Python 3.10+ (tested on 3.12).
+            3. Optional: install Ollama and run `ollama pull phi3:mini`.
+            4. Run `python -m nova` or `scripts\run.bat`.
+
+            The base app uses only the Python standard library. See the README
+            for optional voice-input, wake-word and OCR extras.
+
+            ## Notes
+
+            - Ollama and local models are not bundled.
+            - The zip is generated from this tag with `git archive`.
+            - A SHA-256 checksum is attached.
+          files: |
+            nova-pc-${{ github.ref_name }}.zip
+            nova-pc-${{ github.ref_name }}.zip.sha256
