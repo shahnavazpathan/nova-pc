@@ -27,13 +27,33 @@ router instantly — no model needed. Everything else goes to the LLM.
 ## Requirements
 
 - Windows 10 or 11
-- Python 3.10+ (tested on 3.12)
+- Python 3.10+ (tested on 3.12) — only when running from source; the exe and
+  installer bundle Python
 - Microsoft Edge (used for the small app window; falls back to the default browser)
 - Ollama for chat / LLM commands (optional, but recommended)
 
 No Python packages are required for the base app. Voice, wake word and OCR are optional.
 
-## Quick start
+## Download (Windows)
+
+Get the latest build from [Releases](https://github.com/shahnavazpathan/nova-pc/releases):
+
+| Asset | What it is |
+|---|---|
+| `NovaPC-Setup-x.y.z.exe` | Installer. Per-user, no admin prompt. Start-menu shortcut + uninstaller. |
+| `NovaPC.exe` | Portable single file. Double-click to run; no install, no Python needed. |
+| `nova-pc-vx.y.z.zip` | Source code. |
+| `*.sha256` | SHA-256 checksums for the downloads. |
+
+The exe files are **not code-signed**, so Windows SmartScreen may show
+“Windows protected your PC” on first run. Click **More info → Run anyway**, or
+build from source and verify the checksum first. See
+[Versioning and code signing](#versioning-and-code-signing).
+
+Settings, chat history and notes always live in `%APPDATA%\NovaPC`, so the
+portable exe can be moved or replaced without losing them. Ollama is not bundled.
+
+## Run from source
 
 ```bat
 git clone https://github.com/shahnavazpathan/nova-pc.git
@@ -151,6 +171,7 @@ Useful options:
 ## Project layout
 
 ```
+run_nova.py     entry point used by the portable exe / installer
 nova/
   app.py        launcher (Edge app window or CLI)
   agent.py      fast router + LLM JSON tool loop + confirmations
@@ -161,11 +182,41 @@ nova/
   config.py     config defaults and %APPDATA% paths
   ui/server.py  local HTTP server + SSE events
 assets/www/     chat UI (HTML/CSS/JS, pocket-ai look)
-scripts/        run.bat, Nova.vbs, install.ps1
+assets/         app icon
+installer/      Inno Setup script for the Windows installer
+scripts/        run.bat, Nova.vbs, install.ps1, build_windows.ps1
 ```
+
+## Build the Windows binaries
+
+```powershell
+python -m pip install pyinstaller
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+```
+
+Outputs `dist\NovaPC.exe` and `dist\NovaPC-Setup-<version>.exe`, each with a
+`.sha256` file. The installer step needs
+[Inno Setup 6](https://jrsoftware.org/isinfo.php); add `-SkipInstaller` to build
+only the portable exe. Pushing a `v*` tag builds and publishes both through
+GitHub Actions.
+
+## Versioning and code signing
+
+Nova follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
+`0.x` means public alpha: features and settings can still change. `1.0.0` will
+be the first stable release, after Ollama chat and voice input have had wider
+testing. Patch releases such as `0.1.1` are fixes and packaging updates.
+
+Windows does **not** require a signature for an exe to run — unlike Android,
+which refuses to install unsigned APKs. Signing only removes the “Unknown
+publisher” SmartScreen warning, and doing that for other PCs needs a trusted
+code-signing certificate. Self-signed certificates only help on the PC that
+created them.
 
 ## Troubleshooting
 
+- **SmartScreen says “Windows protected your PC”** — the exe is unsigned; click
+  More info → Run anyway, or build from source.
 - **“No local models found”** — install Ollama, run `ollama pull phi3:mini`,
   then Settings → Refresh model list.
 - **Port already in use** — Nova automatically tries the next port.

@@ -9,6 +9,7 @@ import sys
 import time
 import webbrowser
 
+from . import __version__
 from .config import Config
 from .ui.server import Core, serve
 
@@ -98,6 +99,7 @@ def run_cli(core: Core) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nova", description="Nova PC — local desktop assistant")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--cli", action="store_true", help="run in the terminal instead of a window")
     parser.add_argument("--no-window", action="store_true", help="serve the UI but don't open Edge")
     parser.add_argument("--port", type=int, default=0, help="port (default: from config / 8765)")

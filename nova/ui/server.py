@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import queue
+import sys
 import threading
 import time
 import urllib.parse
@@ -14,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from .. import __version__
 from ..agent import Agent
 from ..config import Config, DEFAULTS
 from ..llm import LLM
@@ -21,7 +23,16 @@ from ..memory import Memory
 from ..tools import Tools
 from ..voice import Listener, Speaker, WakeWord
 
-WWW = Path(__file__).resolve().parent.parent.parent / "assets" / "www"
+
+def _resource_root() -> Path:
+    """Folder that holds assets/ — bundle root when frozen by PyInstaller."""
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        return Path(bundled)
+    return Path(__file__).resolve().parent.parent.parent
+
+
+WWW = _resource_root() / "assets" / "www"
 
 
 class Core:
@@ -169,7 +180,7 @@ def _flatten(data: dict, prefix: str = "") -> set[str]:
 
 class Handler(BaseHTTPRequestHandler):
     core: Core
-    server_version = "NovaPC/0.1"
+    server_version = f"NovaPC/{__version__}"
 
     def log_message(self, fmt: str, *args: Any) -> None:  # keep the console clean
         pass

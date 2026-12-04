@@ -10,3 +10,4 @@ nova.db
 .idea/
 dist/
 build/
+NovaPC.spec
