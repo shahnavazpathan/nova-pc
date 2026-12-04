@@ -213,6 +213,24 @@ publisher” SmartScreen warning, and doing that for other PCs needs a trusted
 code-signing certificate. Self-signed certificates only help on the PC that
 created them.
 
+Signing is optional and off by default. To sign local builds, point the build
+script at a `.pfx` containing a trusted code-signing certificate:
+
+```powershell
+$env:NOVAPC_SIGN_PFX = "C:\path\to\codesign.pfx"
+$env:NOVAPC_SIGN_PASSWORD = "certificate-password"
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+```
+
+For GitHub Actions, add two repository secrets:
+
+- `WINDOWS_CERT_PFX_BASE64` — base64 of the `.pfx` file
+- `WINDOWS_CERT_PASSWORD` — its password
+
+If they are absent, releases stay unsigned. The workflow signs the portable exe
+first, then the installer, and verifies both with `signtool`. Hardware-token EV
+certificates need a different setup and are not supported by this script.
+
 ## Troubleshooting
 
 - **SmartScreen says “Windows protected your PC”** — the exe is unsigned; click

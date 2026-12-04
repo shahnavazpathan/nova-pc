@@ -15,6 +15,54 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Push-Location $Root
 
+function Find-SignTool {
+    $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $roots = @(
+        (Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"),
+        (Join-Path $env:ProgramFiles "Windows Kits\10\bin")
+    )
+    foreach ($root in $roots) {
+        if (-not (Test-Path $root)) { continue }
+        $found = Get-ChildItem $root -Recurse -Filter "signtool.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    return $null
+}
+
+function Sign-NovaFile {
+    param([string]$Path)
+    if (-not $env:NOVAPC_SIGN_PFX) { return }
+    if (-not (Test-Path $env:NOVAPC_SIGN_PFX)) {
+        throw "NOVAPC_SIGN_PFX not found: $($env:NOVAPC_SIGN_PFX)"
+    }
+    $signTool = Find-SignTool
+    if (-not $signTool) {
+        throw "signtool.exe was not found. Install the Windows SDK, or unset NOVAPC_SIGN_PFX."
+    }
+    $timestamp = if ($env:NOVAPC_SIGN_TIMESTAMP) {
+        $env:NOVAPC_SIGN_TIMESTAMP
+    } else {
+        "http://timestamp.digicert.com"
+    }
+    $signArgs = @(
+        "sign", "/fd", "SHA256", "/td", "SHA256", "/tr", $timestamp,
+        "/f", $env:NOVAPC_SIGN_PFX
+    )
+    if ($env:NOVAPC_SIGN_PASSWORD) { $signArgs += @("/p", $env:NOVAPC_SIGN_PASSWORD) }
+    $signArgs += $Path
+
+    Write-Host "Signing $(Split-Path -Leaf $Path)..." -ForegroundColor Cyan
+    & $signTool @signArgs
+    if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $Path" }
+    & $signTool verify /pa $Path
+    if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $Path" }
+}
+
+
 try {
     $init = Get-Content "nova\__init__.py" -Raw
     if ($init -notmatch '__version__\s*=\s*"([^"]+)"') {
@@ -27,6 +75,9 @@ try {
     }
 
     Write-Host "Building Nova PC $Version" -ForegroundColor Cyan
+    if (-not $env:NOVAPC_SIGN_PFX) {
+        Write-Host "No signing certificate configured; binaries will be unsigned." -ForegroundColor Yellow
+    }
 
     & $Python -c "import PyInstaller" 2>$null
     if ($LASTEXITCODE -ne 0) {
@@ -62,6 +113,7 @@ try {
     $Exe = Join-Path $Root "dist\NovaPC.exe"
     if (-not (Test-Path $Exe)) { throw "dist\NovaPC.exe was not produced" }
 
+    Sign-NovaFile $Exe
     $Hash = (Get-FileHash $Exe -Algorithm SHA256).Hash.ToLower()
     "$Hash  NovaPC.exe" | Set-Content -Encoding ascii "dist\NovaPC.exe.sha256"
     $SizeMb = [math]::Round((Get-Item $Exe).Length / 1MB, 1)
@@ -99,6 +151,7 @@ try {
 
     $Setup = Join-Path $Root "dist\NovaPC-Setup-$Version.exe"
     if (-not (Test-Path $Setup)) { throw "Installer was not produced at $Setup" }
+    Sign-NovaFile $Setup
     $SetupHash = (Get-FileHash $Setup -Algorithm SHA256).Hash.ToLower()
     "$SetupHash  NovaPC-Setup-$Version.exe" | Set-Content -Encoding ascii "dist\NovaPC-Setup-$Version.exe.sha256"
     $SetupMb = [math]::Round((Get-Item $Setup).Length / 1MB, 1)
