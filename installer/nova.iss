@@ -1,10 +1,10 @@
 ; Inno Setup script for Nova PC.
-; Build with:  iscc /DAppVersion=0.1.1 installer\nova.iss
+; Build with:  iscc /DAppVersion=0.2.0 installer\nova.iss
 ; The default below is only a fallback; scripts\build_windows.ps1 passes the
 ; version from nova\__init__.py.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.2.0"
 #endif
 
 #define AppName "Nova PC"

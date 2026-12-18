@@ -20,15 +20,16 @@ DEFAULTS: dict[str, Any] = {
     "theme": "dark",
     "provider": "auto",  # auto | ollama | openai
     "ollama_url": "http://127.0.0.1:11434",
-    "model": "phi3:mini",
+    "model": "qwen2.5:1.5b",
     "temperature": 0.4,
     "num_ctx": 2048,
     "max_tokens": 512,
     "online": {
         "enabled": False,
-        "base_url": "https://api.groq.com/openai/v1",
+        "preset": "opencode",
+        "base_url": "https://opencode.ai/inference/openai/v1",
         "api_key": "",
-        "model": "llama-3.1-8b-instant",
+        "model": "deepseek-v4.1-flash-free",
     },
     "voice": {
         "enabled": True,
@@ -77,6 +78,10 @@ class Config:
                 raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
                 if isinstance(raw, dict):
                     self.data = _deep_merge(DEFAULTS, raw)
+                    # Older configs predate provider presets. Keep their custom
+                    # endpoint instead of pretending it is the OpenCode preset.
+                    if isinstance(raw.get("online"), dict) and "preset" not in raw["online"]:
+                        self.data["online"]["preset"] = "custom"
         except Exception:
             # A broken config should never stop Nova from starting.
             self.data = copy.deepcopy(DEFAULTS)

@@ -11,9 +11,20 @@ Built to stay light on an **i5-3330S / 8 GB RAM / Intel HD 2500** machine, so a
 
 ## What it can do
 
-- **Chat** with a local model through [Ollama](https://ollama.com), with an optional
-  OpenAI-compatible online fallback.
-- **Open / close apps**, web search, play YouTube / YouTube Music / Spotify.
+- **Four tabs** — **Chat**, **Apps**, **Models** and **Settings**. Everything works from
+  the UI; no typed commands needed.
+- **Multi-chat** — the top-left **+** starts a new chat; click the title for chat history,
+  switch chats or delete one. Deleting all chats lives in Settings.
+- **Chat** with a local model through [Ollama](https://ollama.com), or an optional online
+  fallback (OpenCode Zen, FreeLLMAPI, Groq, OpenRouter, OpenAI or any OpenAI-compatible endpoint).
+- **Apps tab** — lists every installed app Windows knows about (including **Metrolist** and
+  **OpenCode**), with search, one-tap open and quick actions (volume, media, screenshot,
+  timer, lock).
+- **Models tab** — shows free RAM and free storage, recommends a local model that fits this
+  PC, and pulls/installs it through Ollama in one click.
+- **Online keys** — paste an **OpenCode app key** or a **FreeLLMAPI universal key**, test
+  the connection and switch provider presets.
+- **Open / close apps** by name, web search, play YouTube / YouTube Music / Spotify.
 - **Read the clipboard**, take screenshots, OCR the screen.
 - **Volume and media keys**, timers with an alarm, notes, system info, lock the PC.
 - **Speak replies** with the built-in Windows voice (no download).
@@ -21,7 +32,7 @@ Built to stay light on an **i5-3330S / 8 GB RAM / Intel HD 2500** machine, so a
   (`openWakeWord`).
 - **Confirmation** before closing apps or locking Windows.
 
-Fast commands ("open chrome", "volume up", "play Kesariya") are handled by a regex
+Typed commands ("open chrome", "volume up", "play Kesariya") are still handled by a regex
 router instantly — no model needed. Everything else goes to the LLM.
 
 ## Requirements
@@ -61,32 +72,43 @@ cd nova-pc
 python -m nova
 ```
 
-A small Edge app window opens. Without Ollama, the quick commands still work and
-Nova tells you how to set up a model.
+A small Edge app window opens with **Chat**, **Apps**, **Models** and **Settings** tabs.
+Without Ollama, the quick commands, app launcher and system cards still work, and the
+Models tab tells you how to set up a model.
 
 Close the window (or **Settings → Quit Nova**) and the local server stops after
 about 20 seconds.
 
 ### Add a local model
 
-1. Install Ollama from <https://ollama.com/download>.
-2. Pull a small model:
+1. Open the **Models** tab. Nova shows free RAM, free storage and the model it recommends
+   for this PC (usually **Qwen2.5 1.5B**).
+2. Install [Ollama](https://ollama.com/download) if it is not running, then press
+   **Install** next to a model. Nova pulls it with Ollama and selects it.
+3. Or pull a small model manually:
 
    ```bat
-   ollama pull phi3:mini
+   ollama pull qwen2.5:1.5b
    ```
 
-   Other good choices on this hardware: `qwen2.5:3b`, `llama3.2:3b`.
-3. In Nova: **Settings → Refresh model list → Save settings**.
+   Other good choices on this hardware: `llama3.2:1b`, `qwen2.5:3b`, `llama3.2:3b`.
+4. Press the refresh button on the Models tab.
 
 Expect roughly 2–6 tokens/second on a 4-core CPU. Short commands feel fine;
 long conversations will be slow. Avoid 7B+ models on 8 GB RAM.
 
-### Online fallback (optional)
+### Online mode (optional)
 
-**Settings → Online fallback** → enable, set base URL, model and API key.
-Any OpenAI-compatible endpoint works (Groq, OpenRouter, OpenAI). The key is stored
-only in `%APPDATA%\NovaPC\config.json` on this PC.
+Open **Models → Online mode**, pick a provider and paste its key:
+
+| Provider | Base URL | Key |
+|---|---|---|
+| **OpenCode Zen** | `https://opencode.ai/inference/openai/v1` | OpenCode app key (`sk-…`); default model `deepseek-v4.1-flash-free` |
+| **FreeLLMAPI** (local router) | `http://127.0.0.1:3001/v1` | FreeLLMAPI universal key (`freellmapi-…`); start the FreeLLMAPI app first (port `31415` is also probed) |
+| **Groq** / **OpenRouter** / **OpenAI** / **Custom** | preset or your own | provider key |
+
+Press **Test connection** to check the key, then **Save online** and enable the toggle.
+The key is stored only in `%APPDATA%\NovaPC\config.json` on this PC.
 
 ## Voice (optional)
 
@@ -154,7 +176,9 @@ Useful options:
 
 - `name` — assistant name shown in the UI
 - `provider` — `auto` (local then online), `ollama`, `openai`
-- `model` — Ollama model tag
+- `model` — Ollama model tag (default `qwen2.5:1.5b`)
+- `online.preset` — `opencode`, `freellmapi`, `groq`, `openrouter`, `openai`, `custom`
+- `online.base_url` / `online.model` / `online.api_key` — online endpoint and key
 - `voice.tts` — speak replies
 - `voice.stt_model` — `tiny.en`, `base.en`, `small.en`
 - `safe_mode` — require confirmation for close / lock
@@ -176,9 +200,13 @@ nova/
   app.py        launcher (Edge app window or CLI)
   agent.py      fast router + LLM JSON tool loop + confirmations
   llm.py        Ollama and OpenAI-compatible clients (stdlib only)
+  models.py     local model catalog, fit scoring and recommendations
+  providers.py  online provider presets (OpenCode Zen, FreeLLMAPI, …)
+  apps.py       installed-app discovery and launch/close
+  system.py     RAM, disk and CPU stats
   tools.py      Windows actions
   voice.py      SAPI TTS, optional Whisper / wake word
-  memory.py     SQLite chat, notes, facts
+  memory.py     SQLite multi-chat history, notes, facts
   config.py     config defaults and %APPDATA% paths
   ui/server.py  local HTTP server + SSE events
 assets/www/     chat UI (HTML/CSS/JS, pocket-ai look)
@@ -205,7 +233,8 @@ GitHub Actions.
 Nova follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 `0.x` means public alpha: features and settings can still change. `1.0.0` will
 be the first stable release, after Ollama chat and voice input have had wider
-testing. Patch releases such as `0.1.1` are fixes and packaging updates.
+testing. Patch releases such as `0.1.1` are fixes and packaging updates; minor
+releases such as `0.2.0` add features.
 
 Windows does **not** require a signature for an exe to run — unlike Android,
 which refuses to install unsigned APKs. Signing only removes the “Unknown
@@ -235,8 +264,10 @@ certificates need a different setup and are not supported by this script.
 
 - **SmartScreen says “Windows protected your PC”** — the exe is unsigned; click
   More info → Run anyway, or build from source.
-- **“No local models found”** — install Ollama, run `ollama pull phi3:mini`,
-  then Settings → Refresh model list.
+- **“No local models found” / “Ollama is not running”** — install Ollama, run
+  `ollama pull qwen2.5:1.5b`, then press refresh on the Models tab.
+- **FreeLLMAPI test fails** — start the FreeLLMAPI desktop app/router first and check
+  its key; Nova probes ports `3001` and `31415`.
 - **Port already in use** — Nova automatically tries the next port.
 - **No Edge** — the UI opens in the default browser instead.
 - **`python` not found** — try `py -3.12 -m nova`, or use `scripts\run.bat`.

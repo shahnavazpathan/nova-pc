@@ -232,10 +232,11 @@ class Agent:
             raw, provider = self.llm.chat(messages)
         except LLMError as exc:
             self._emit("error", text=str(exc))
+            model = str(self.config.get("model", "qwen2.5:1.5b"))
             return self._result(
                 "I can't reach a model right now.\n\n"
-                "Local: install Ollama, then run  ollama pull phi3:mini\n"
-                "Online: enable it in Settings and add an API key.\n\n"
+                f"Local: install Ollama, then open Models and install {model}.\n"
+                "Online: open Models, pick a provider and paste your key.\n\n"
                 f"Details: {exc}",
                 "error",
             )
@@ -266,10 +267,11 @@ class Agent:
         return self._result(raw, provider)
 
     # ---- public -----------------------------------------------------------
-    def handle(self, text: str) -> dict[str, Any]:
+    def handle(self, text: str, chat_id: str | None = None) -> dict[str, Any]:
         text = (text or "").strip()
         if not text:
             return {"reply": "Say something and I'll help.", "provider": "router", "pending": False}
+        self.memory.ensure_chat(chat_id)
 
         # pending confirmation takes priority
         if self.pending:
@@ -289,7 +291,8 @@ class Agent:
             return routed
         return self._ask_llm(text)
 
-    def confirm(self, ok: bool) -> dict[str, Any]:
+    def confirm(self, ok: bool, chat_id: str | None = None) -> dict[str, Any]:
+        self.memory.ensure_chat(chat_id)
         pending, self.pending = self.pending, None
         if not pending:
             return self._result("There is nothing waiting for confirmation.", "router")

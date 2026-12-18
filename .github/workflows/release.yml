@@ -84,6 +84,17 @@ jobs:
           body: |
             Local-first Windows assistant with a pocket-ai style chat UI.
 
+            ## Highlights
+
+            - **Four tabs**: Chat, Apps, Models and Settings.
+            - **Multi-chat** — the top-left **+** starts a new chat and opens chat history.
+            - **Apps tab** — every installed app Windows knows about (including Metrolist),
+              search, launch and quick actions (volume, media, screenshot, timer, lock).
+            - **Models tab** — free RAM / free storage cards, a recommended local model
+              that fits this PC, and one-click install through Ollama.
+            - **Online keys** — OpenCode Zen app key and FreeLLMAPI universal key presets
+              (plus Groq, OpenRouter, OpenAI and custom endpoints) with a Test button.
+
             ## Download
 
             - **`NovaPC-Setup-*.exe`** — installer. Per-user, no admin prompt,
@@ -99,7 +110,7 @@ jobs:
             ## Notes
 
             - Ollama and local models are not bundled. Install Ollama separately
-              and pull a small model such as `phi3:mini`.
+              and pull a small model such as `qwen2.5:1.5b` (or use the Models tab).
             - Settings, chat history and notes live in `%APPDATA%\NovaPC` and
               survive upgrades and uninstall.
             - Windows 10/11 with Microsoft Edge. Python is not needed for the

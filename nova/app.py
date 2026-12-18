@@ -56,7 +56,7 @@ def run_cli(core: Core) -> int:
         print(f"Model: {model} (Ollama ready)")
     else:
         print("No Ollama models found. Fast commands still work.")
-        print("  Install Ollama, then: ollama pull phi3:mini")
+        print("  Install Ollama, then: ollama pull qwen2.5:1.5b")
     if status.get("online"):
         print(f"Online fallback: {status.get('online_model')}")
     print("Type /help for commands, /quit to exit.\n")

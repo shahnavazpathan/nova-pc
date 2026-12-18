@@ -17,92 +17,12 @@ import webbrowser
 from pathlib import Path
 from typing import Any, Callable
 
+from . import system
+from .apps import AppIndex
 from .config import Config
 from .memory import Memory
 
 CREATE_NO_WINDOW = 0x08000000
-
-# App name -> launch target (exe, URI or URL).
-APPS: dict[str, str] = {
-    "chrome": "chrome.exe",
-    "google chrome": "chrome.exe",
-    "edge": "msedge.exe",
-    "microsoft edge": "msedge.exe",
-    "firefox": "firefox.exe",
-    "brave": "brave.exe",
-    "notepad": "notepad.exe",
-    "calculator": "calc.exe",
-    "calc": "calc.exe",
-    "paint": "mspaint.exe",
-    "wordpad": "write.exe",
-    "explorer": "explorer.exe",
-    "file explorer": "explorer.exe",
-    "files": "explorer.exe",
-    "cmd": "cmd.exe",
-    "command prompt": "cmd.exe",
-    "powershell": "powershell.exe",
-    "terminal": "wt.exe",
-    "settings": "ms-settings:",
-    "task manager": "taskmgr.exe",
-    "vscode": "code.cmd",
-    "vs code": "code.cmd",
-    "spotify": "spotify:",
-    "whatsapp": "whatsapp:",
-    "telegram": "telegram:",
-    "discord": "discord:",
-    "steam": "steam://open/main",
-    "epic": "com.epicgames.launcher:",
-    "vlc": "vlc.exe",
-    "obs": "obs64.exe",
-    "snipping tool": "snippingtool.exe",
-    "camera": "microsoft.windows.camera:",
-    "photos": "ms-photos:",
-    "word": "winword.exe",
-    "excel": "excel.exe",
-    "powerpoint": "powerpnt.exe",
-    "store": "ms-windows-store:",
-    "xbox": "xbox:",
-    "control panel": "control.exe",
-    "device manager": "devmgmt.msc",
-    "youtube": "https://www.youtube.com",
-    "gmail": "https://mail.google.com",
-    "google": "https://www.google.com",
-    "maps": "https://maps.google.com",
-    "github": "https://github.com",
-    "chatgpt": "https://chatgpt.com",
-}
-
-# Friendly name -> process image to kill.
-PROCESSES: dict[str, str] = {
-    "chrome": "chrome.exe",
-    "google chrome": "chrome.exe",
-    "edge": "msedge.exe",
-    "microsoft edge": "msedge.exe",
-    "firefox": "firefox.exe",
-    "brave": "brave.exe",
-    "notepad": "notepad.exe",
-    "calculator": "CalculatorApp.exe",
-    "calc": "CalculatorApp.exe",
-    "paint": "mspaint.exe",
-    "wordpad": "write.exe",
-    "cmd": "cmd.exe",
-    "powershell": "powershell.exe",
-    "terminal": "WindowsTerminal.exe",
-    "settings": "SystemSettings.exe",
-    "vscode": "Code.exe",
-    "vs code": "Code.exe",
-    "spotify": "Spotify.exe",
-    "whatsapp": "WhatsApp.exe",
-    "telegram": "Telegram.exe",
-    "discord": "Discord.exe",
-    "steam": "steam.exe",
-    "vlc": "vlc.exe",
-    "obs": "obs64.exe",
-    "word": "WINWORD.EXE",
-    "excel": "EXCEL.EXE",
-    "powerpoint": "POWERPNT.EXE",
-    "task manager": "Taskmgr.exe",
-}
 
 # Never kill these, even if asked.
 PROTECTED = {"explorer.exe", "svchost.exe", "winlogon.exe", "csrss.exe", "lsass.exe"}
@@ -139,6 +59,7 @@ class Tools:
         self.memory = memory
         self.on_event = on_event or (lambda _event: None)
         self._timers: list[threading.Timer] = []
+        self.apps = AppIndex()
 
     # ---- helpers ----------------------------------------------------------
     def _event(self, kind: str, text: str, **extra: Any) -> None:
@@ -147,58 +68,33 @@ class Tools:
         except Exception:
             pass
 
-    @staticmethod
-    def _resolve_app(name: str) -> str | None:
-        key = name.strip().lower()
-        if key in APPS:
-            return APPS[key]
-        # "open chrome browser" -> "chrome"
-        for suffix in (" browser", " app", " application", " window"):
-            if key.endswith(suffix) and key[: -len(suffix)] in APPS:
-                return APPS[key[: -len(suffix)]]
-        return None
-
-    def _launch(self, target: str) -> None:
-        if "://" in target or target.endswith(":"):
-            os.startfile(target)  # type: ignore[attr-defined]
-            return
-        exe = shutil.which(target)
-        if exe:
-            subprocess.Popen([exe], creationflags=CREATE_NO_WINDOW, close_fds=True)
-            return
-        try:
-            os.startfile(target)  # type: ignore[attr-defined]
-        except OSError:
-            subprocess.Popen(["cmd", "/c", "start", "", target], creationflags=CREATE_NO_WINDOW)
-
     # ---- tools ------------------------------------------------------------
     def open_app(self, name: str) -> str:
-        target = self._resolve_app(name)
-        if not target:
-            target = name.strip()
-        self._launch(target)
-        return f"Opening {name.strip()}."
+        name = name.strip()
+        if not name:
+            return "Tell me which app to open."
+        ok, message = self.apps.launch(name)
+        return message if ok else message
 
     def close_app(self, name: str) -> str:
-        key = name.strip().lower()
+        name = name.strip()
+        key = name.lower()
         for suffix in (" browser", " app", " application"):
-            if key.endswith(suffix) and key[: -len(suffix)] in PROCESSES:
+            if key.endswith(suffix):
                 key = key[: -len(suffix)]
                 break
-        image = PROCESSES.get(key)
+        image = self.apps.process_for(key)
+        if not image and key.endswith(".exe"):
+            image = name
         if not image:
-            # allow "close chrome.exe"
-            if key.endswith(".exe"):
-                image = name.strip()
-            else:
-                return f"I don't know which process '{name}' is. Try the exact app name."
+            return f"I don't know which process '{name}' is. Try the exact app name."
         if image.lower() in PROTECTED:
             return f"Refusing to close {image} - Windows needs it."
         check = _run_hidden(["tasklist", "/FI", f"IMAGENAME eq {image}", "/NH"])
         if image.lower() not in (check.stdout or "").lower():
-            return f"{name.strip()} is not running."
+            return f"{name} is not running."
         _run_hidden(["taskkill", "/IM", image, "/F"])
-        return f"Closed {name.strip()}."
+        return f"Closed {name}."
 
     def web_search(self, query: str) -> str:
         engine = str(self.config.get("search_engine", "https://www.google.com/search?q="))
@@ -324,31 +220,7 @@ class Tools:
         return "Your notes:\n" + "\n".join(lines)
 
     def system_info(self) -> str:
-        class MEMORYSTATUSEX(ctypes.Structure):
-            _fields_ = [
-                ("dwLength", ctypes.c_ulong),
-                ("dwMemoryLoad", ctypes.c_ulong),
-                ("ullTotalPhys", ctypes.c_ulonglong),
-                ("ullAvailPhys", ctypes.c_ulonglong),
-                ("ullTotalPageFile", ctypes.c_ulonglong),
-                ("ullAvailPageFile", ctypes.c_ulonglong),
-                ("ullTotalVirtual", ctypes.c_ulonglong),
-                ("ullAvailVirtual", ctypes.c_ulonglong),
-                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-            ]
-
-        stat = MEMORYSTATUSEX()
-        stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
-        total_gb = stat.ullTotalPhys / (1024**3)
-        free_gb = stat.ullAvailPhys / (1024**3)
-        disk = shutil.disk_usage("C:\\")
-        return (
-            f"{platform.processor() or platform.machine()} - {os.cpu_count()} cores\n"
-            f"RAM: {free_gb:.1f} GB free of {total_gb:.1f} GB\n"
-            f"C: {disk.free / (1024**3):.1f} GB free of {disk.total / (1024**3):.1f} GB\n"
-            f"Windows {platform.version()}"
-        )
+        return system.summary()
 
     def open_path(self, path: str) -> str:
         target = Path(os.path.expandvars(os.path.expanduser(path.strip().strip('"'))))

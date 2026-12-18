@@ -3,15 +3,16 @@
   "theme": "dark",
   "provider": "auto",
   "ollama_url": "http://127.0.0.1:11434",
-  "model": "phi3:mini",
+  "model": "qwen2.5:1.5b",
   "temperature": 0.4,
   "num_ctx": 2048,
   "max_tokens": 512,
   "online": {
     "enabled": false,
-    "base_url": "https://api.groq.com/openai/v1",
+    "preset": "opencode",
+    "base_url": "https://opencode.ai/inference/openai/v1",
     "api_key": "",
-    "model": "llama-3.1-8b-instant"
+    "model": "deepseek-v4.1-flash-free"
   },
   "voice": {
     "enabled": true,

@@ -20,6 +20,9 @@ from ..agent import Agent
 from ..config import Config, DEFAULTS
 from ..llm import LLM
 from ..memory import Memory
+from ..models import build_catalog
+from ..providers import ONLINE_PRESETS, public_presets
+from ..system import snapshot as system_snapshot
 from ..tools import Tools
 from ..voice import Listener, Speaker, WakeWord
 
@@ -46,12 +49,21 @@ class Core:
         self.send_lock = threading.Lock()
 
         self.tools = Tools(config, self.memory, on_event=self.emit)
+        self.apps = self.tools.apps
         self.llm = LLM(config)
         self.agent = Agent(config, self.memory, self.tools, self.llm, on_event=self.emit)
         self.speaker = Speaker(rate=int(config.get("voice.rate", 0)))
         self.listener = Listener(str(config.get("voice.stt_model", "base.en")))
         self.wake = WakeWord(self._on_wake)
         self.shutdown_event = threading.Event()
+
+        self._system_cache: tuple[float, dict[str, Any]] = (0.0, {})
+        self._system_lock = threading.Lock()
+        self._status_cache: tuple[float, dict[str, Any]] = (0.0, {})
+        self._catalog_cache: tuple[float, dict[str, Any]] = (0.0, {})
+        self._catalog_lock = threading.Lock()
+        self._pull_lock = threading.Lock()
+        self._pulls: dict[str, dict[str, Any]] = {}
 
     def client_count(self) -> int:
         with self._clients_lock:
@@ -90,28 +102,255 @@ class Core:
         except Exception:
             pass
 
+    # ---- device / models --------------------------------------------------
+    def system(self, force: bool = False) -> dict[str, Any]:
+        now = time.time()
+        with self._system_lock:
+            if force or not self._system_cache[1] or now - self._system_cache[0] > 2.0:
+                self._system_cache = (now, system_snapshot())
+            return dict(self._system_cache[1])
+
+    def llm_status(self, force: bool = False) -> dict[str, Any]:
+        now = time.time()
+        if force or not self._status_cache[1] or now - self._status_cache[0] > 6.0:
+            self._status_cache = (now, self.agent.status())
+        return dict(self._status_cache[1])
+
+    def catalog(self, refresh: bool = False) -> dict[str, Any]:
+        now = time.time()
+        with self._catalog_lock:
+            if (
+                not refresh
+                and self._catalog_cache[1]
+                and now - self._catalog_cache[0] < 10.0
+            ):
+                return self._catalog_cache[1]
+            status = self.llm_status(force=refresh)
+            data = build_catalog(
+                status.get("models") or [],
+                self.system(),
+                ollama_ready=bool(status.get("ollama")),
+            )
+            data["online"] = {
+                "enabled": bool(self.config.get("online.enabled")),
+                "preset": self.config.get("online.preset"),
+                "base_url": self.config.get("online.base_url"),
+                "model": self.config.get("online.model"),
+                "has_key": bool(self.config.get("online.api_key")),
+            }
+            self._catalog_cache = (now, data)
+            return data
+
     # ---- actions ----------------------------------------------------------
-    def send(self, text: str) -> dict[str, Any]:
+    def send(self, text: str, chat_id: str | None = None) -> dict[str, Any]:
+        chat = self.memory.ensure_chat(chat_id)
         with self.send_lock:
-            result = self.agent.handle(text)
+            result = self.agent.handle(text, str(chat["id"]))
+        result["chat_id"] = str(chat["id"])
         if self.config.get("voice.tts", True) and result.get("provider") != "error":
             reply = str(result.get("reply", ""))
             if 0 < len(reply) <= 600:
                 self.speaker.say(reply)
         return result
 
-    def confirm(self, ok: bool) -> dict[str, Any]:
+    def confirm(self, ok: bool, chat_id: str | None = None) -> dict[str, Any]:
+        chat = self.memory.ensure_chat(chat_id)
         with self.send_lock:
-            result = self.agent.confirm(ok)
+            result = self.agent.confirm(ok, str(chat["id"]))
+        result["chat_id"] = str(chat["id"])
         if self.config.get("voice.tts", True) and result.get("provider") != "error":
             self.speaker.say(str(result.get("reply", "")))
         return result
 
+    # ---- chats ------------------------------------------------------------
+    def _chat_bundle(self) -> dict[str, Any]:
+        chat = self.memory.ensure_chat()
+        return {
+            "chat": chat,
+            "active_chat_id": str(chat["id"]),
+            "chats": self.memory.chats(),
+            "history": self.memory.history(200, str(chat["id"])),
+        }
+
+    def new_chat(self, title: str = "New chat") -> dict[str, Any]:
+        self.agent.pending = None
+        chat = self.memory.new_chat(title)
+        return {"ok": True, **self._chat_bundle(), "chat": chat}
+
+    def select_chat(self, chat_id: str) -> dict[str, Any]:
+        chat = self.memory.set_active_chat(chat_id)
+        if not chat:
+            return {"ok": False, "error": "That chat no longer exists."}
+        self.agent.pending = None
+        return {"ok": True, **self._chat_bundle()}
+
+    def delete_chat(self, chat_id: str) -> dict[str, Any]:
+        self.agent.pending = None
+        self.memory.delete_chat(chat_id)
+        return {"ok": True, **self._chat_bundle()}
+
+    def clear_chat(self, chat_id: str | None = None) -> dict[str, Any]:
+        self.agent.pending = None
+        self.memory.clear_chat(chat_id)
+        return {"ok": True, **self._chat_bundle()}
+
+    def clear_all_chats(self) -> dict[str, Any]:
+        self.agent.pending = None
+        self.memory.clear_all_chats()
+        return {"ok": True, **self._chat_bundle()}
+
+    def rename_chat(self, chat_id: str, title: str) -> dict[str, Any]:
+        ok = self.memory.rename_chat(chat_id, title)
+        return {"ok": ok, "error": "" if ok else "Enter a title.", "chats": self.memory.chats()}
+
+    # ---- apps -------------------------------------------------------------
+    def list_apps(self, refresh: bool = False) -> dict[str, Any]:
+        apps = self.apps.list(refresh=refresh)
+        return {"ok": True, "apps": apps, "count": len(apps)}
+
+    def open_app(self, name: str) -> dict[str, Any]:
+        ok, message = self.apps.launch(name)
+        self.emit({"type": "action", "text": message})
+        return {"ok": ok, "message": message}
+
+    def close_app(self, name: str) -> dict[str, Any]:
+        message = self.tools.close_app(name)
+        ok = message.startswith("Closed")
+        self.emit({"type": "action", "text": message})
+        return {"ok": ok, "message": message}
+
+    def quick(self, action: str, data: dict[str, Any]) -> dict[str, Any]:
+        action = (action or "").strip().lower()
+        try:
+            if action == "open_app":
+                return self.open_app(str(data.get("name", "")))
+            if action == "close_app":
+                return self.close_app(str(data.get("name", "")))
+            if action == "volume":
+                message = self.tools.run("volume", {"action": data.get("value", "up")})
+            elif action == "media":
+                message = self.tools.run("media", {"action": data.get("value", "play")})
+            elif action == "screenshot":
+                message = self.tools.run("screenshot")
+            elif action == "lock":
+                message = self.tools.run("lock_pc")
+            elif action == "timer":
+                message = self.tools.run(
+                    "set_timer",
+                    {"minutes": data.get("minutes", 5), "label": data.get("label", "Timer")},
+                )
+            elif action == "search":
+                message = self.tools.run("web_search", {"query": data.get("query", "")})
+            else:
+                return {"ok": False, "message": f"Unknown quick action: {action}"}
+            ok = not any(
+                token in message.lower()
+                for token in ("could not", "don't know", "refusing", " failed", "needs ")
+            )
+            self.emit({"type": "action", "text": message})
+            return {"ok": ok, "message": message}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": str(exc)}
+
+    # ---- models -----------------------------------------------------------
+    def pull_model(self, name: str) -> dict[str, Any]:
+        name = (name or "").strip()
+        if not name:
+            return {"ok": False, "message": "Choose a model to install."}
+        if not self.llm.local_ready():
+            return {
+                "ok": False,
+                "message": "Ollama is not running. Install or start Ollama, then refresh.",
+            }
+        with self._pull_lock:
+            current = self._pulls.get(name)
+            if current and not current.get("done"):
+                return {"ok": True, "message": f"{name} is already installing.", "pull": dict(current)}
+            entry = {
+                "name": name,
+                "status": "starting",
+                "percent": 0,
+                "done": False,
+                "ok": None,
+                "message": "Starting…",
+                "started": time.time(),
+            }
+            self._pulls[name] = entry
+
+        def progress(info: dict[str, Any]) -> None:
+            with self._pull_lock:
+                live = self._pulls.get(name)
+                if live is not None:
+                    live.update(info)
+            self.emit({"type": "model-pull", "name": name, **info})
+
+        def run() -> None:
+            try:
+                self.llm.pull_model(name, progress)
+                done = {
+                    "status": "done",
+                    "percent": 100,
+                    "done": True,
+                    "ok": True,
+                    "message": f"{name} installed.",
+                }
+                with self._pull_lock:
+                    self._pulls[name].update(done)
+                self.emit({"type": "model-pull", "name": name, **done})
+                self._catalog_cache = (0.0, {})
+                self._status_cache = (0.0, {})
+            except Exception as exc:  # noqa: BLE001
+                failed = {
+                    "status": "error",
+                    "done": True,
+                    "ok": False,
+                    "message": str(exc),
+                }
+                with self._pull_lock:
+                    self._pulls[name].update(failed)
+                self.emit({"type": "model-pull", "name": name, **failed})
+
+        threading.Thread(target=run, daemon=True, name="nova-model-pull").start()
+        return {"ok": True, "message": f"Installing {name}…", "pull": dict(entry)}
+
+    def pull_status(self) -> dict[str, Any]:
+        with self._pull_lock:
+            pulls = [dict(item) for item in self._pulls.values()]
+        pulls.sort(key=lambda item: item.get("started", 0), reverse=True)
+        return {"ok": True, "pulls": pulls}
+
+    def use_model(self, name: str) -> dict[str, Any]:
+        name = (name or "").strip()
+        if not name:
+            return {"ok": False, "message": "Choose a model first."}
+        installed = self.llm.local_models()
+        if name not in installed:
+            return {"ok": False, "message": f"{name} is not installed yet."}
+        self.config.set("model", name)
+        self.config.save()
+        self._catalog_cache = (0.0, {})
+        self._status_cache = (0.0, {})
+        self.emit({"type": "settings", "text": f"Model set to {name}"})
+        return {"ok": True, "message": f"Using {name}.", "state": self.state()}
+
+    def test_online(self, data: dict[str, Any]) -> dict[str, Any]:
+        base_url = str(data.get("base_url") or self.config.get("online.base_url") or "")
+        key = str(data.get("api_key") or "").strip() or str(
+            self.config.get("online.api_key") or ""
+        )
+        model = str(data.get("model") or self.config.get("online.model") or "auto")
+        preset = str(data.get("preset") or self.config.get("online.preset") or "custom")
+        result = self.llm.test_online(base_url, key, model, preset)
+        result["ok"] = bool(result.get("ok"))
+        return result
+
     # ---- state ------------------------------------------------------------
     def state(self) -> dict[str, Any]:
-        history = self.memory.history(100)
-        status = self.agent.status()
+        bundle = self._chat_bundle()
+        status = self.llm_status()
+        pending_action = self.agent.pending or {}
         return {
+            "version": __version__,
             "name": self.config.name,
             "theme": self.config.get("theme", "dark"),
             "provider": self.config.get("provider", "auto"),
@@ -119,10 +358,12 @@ class Core:
             "ollama_url": self.config.get("ollama_url"),
             "online": {
                 "enabled": bool(self.config.get("online.enabled")),
+                "preset": self.config.get("online.preset"),
                 "base_url": self.config.get("online.base_url"),
                 "model": self.config.get("online.model"),
                 "has_key": bool(self.config.get("online.api_key")),
             },
+            "presets": public_presets(),
             "safe_mode": bool(self.config.get("safe_mode", True)),
             "search_engine": self.config.get("search_engine"),
             "music_service": self.config.get("music_service"),
@@ -135,21 +376,40 @@ class Core:
                 "wake_ready": WakeWord.available(),
                 "wake_on": bool(self.config.get("voice.wake_word", False)),
             },
-            "models": status.get("models", []),
+            "system": self.system(),
             "status": status,
+            "models": status.get("models", []),
             "pending": self.agent.pending is not None,
-            "history": history,
+            "pending_tool": pending_action.get("tool"),
             "notes": self.memory.notes(50),
+            **bundle,
         }
 
     def patch_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         clean = _filter_patch(patch, DEFAULTS)
+        online_patch = clean.get("online")
+        if isinstance(online_patch, dict):
+            preset_id = str(online_patch.get("preset") or self.config.get("online.preset") or "custom")
+            preset = ONLINE_PRESETS.get(preset_id)
+            old_id = str(self.config.get("online.preset") or "")
+            old = ONLINE_PRESETS.get(old_id, {})
+            if preset and preset_id != "custom" and preset_id != old_id:
+                base = str(online_patch.get("base_url") or "")
+                if not base or base == old.get("base_url"):
+                    online_patch["base_url"] = preset["base_url"]
+                model = str(online_patch.get("model") or "")
+                if not model or model == old.get("model"):
+                    online_patch["model"] = preset["model"]
         self.config.update(clean)
         self.config.save()
-        if "voice.rate" in _flatten(clean):
+        flat = _flatten(clean)
+        if "voice.rate" in flat:
             self.speaker.rate = int(self.config.get("voice.rate", 0))
-        if "voice.stt_model" in _flatten(clean):
+        if "voice.stt_model" in flat:
             self.listener.model_size = str(self.config.get("voice.stt_model", "base.en"))
+        if "ollama_url" in flat or "online.preset" in flat:
+            self._status_cache = (0.0, {})
+            self._catalog_cache = (0.0, {})
         self.emit({"type": "settings", "text": "Settings saved"})
         return self.state()
 
@@ -232,16 +492,28 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- routes -----------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802
-        path = urllib.parse.urlparse(self.path).path
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
         try:
             if path == "/api/state":
                 self._json(self.core.state())
+            elif path == "/api/chats":
+                self._json({"ok": True, **self.core._chat_bundle()})
+            elif path == "/api/system":
+                self._json({"ok": True, **self.core.system(force=True)})
+            elif path == "/api/apps":
+                refresh = str(query.get("refresh", ["0"])[0]).lower() in ("1", "true", "yes")
+                self._json(self.core.list_apps(refresh=refresh))
             elif path == "/api/models":
-                self._json({"models": self.core.llm.local_models(), **self.core.agent.status()})
+                refresh = str(query.get("refresh", ["0"])[0]).lower() in ("1", "true", "yes")
+                self._json({"ok": True, **self.core.catalog(refresh=refresh)})
+            elif path == "/api/models/pull":
+                self._json(self.core.pull_status())
             elif path == "/api/events":
                 self._events()
             elif path == "/api/ping":
-                self._json({"ok": True, "app": "nova-pc"})
+                self._json({"ok": True, "app": "nova-pc", "version": __version__})
             else:
                 self._static(path)
         except (BrokenPipeError, ConnectionResetError):
@@ -251,6 +523,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urllib.parse.urlparse(self.path).path
+        origin = self.headers.get("Origin", "")
+        if origin and not (
+            origin.startswith("http://127.0.0.1:")
+            or origin.startswith("http://localhost:")
+        ):
+            self._error("forbidden", 403)
+            return
         try:
             data = self._body()
             if path == "/api/send":
@@ -258,9 +537,40 @@ class Handler(BaseHTTPRequestHandler):
                 if not text:
                     self._error("empty message")
                     return
-                self._json({"ok": True, **self.core.send(text)})
+                self._json({"ok": True, **self.core.send(text, data.get("chat_id"))})
             elif path == "/api/confirm":
-                self._json({"ok": True, **self.core.confirm(bool(data.get("ok")))})
+                self._json(
+                    {
+                        "ok": True,
+                        **self.core.confirm(bool(data.get("ok")), data.get("chat_id")),
+                    }
+                )
+            elif path == "/api/chats/new":
+                self._json(self.core.new_chat(str(data.get("title") or "New chat")))
+            elif path == "/api/chats/select":
+                self._json(self.core.select_chat(str(data.get("id", ""))))
+            elif path == "/api/chats/delete":
+                self._json(self.core.delete_chat(str(data.get("id", ""))))
+            elif path == "/api/chats/clear":
+                self._json(self.core.clear_chat(data.get("id")))
+            elif path == "/api/chats/clear-all":
+                self._json(self.core.clear_all_chats())
+            elif path == "/api/chats/rename":
+                self._json(
+                    self.core.rename_chat(str(data.get("id", "")), str(data.get("title", "")))
+                )
+            elif path == "/api/apps/open":
+                self._json(self.core.open_app(str(data.get("name", ""))))
+            elif path == "/api/apps/close":
+                self._json(self.core.close_app(str(data.get("name", ""))))
+            elif path == "/api/quick":
+                self._json(self.core.quick(str(data.get("action", "")), data))
+            elif path == "/api/models/pull":
+                self._json(self.core.pull_model(str(data.get("name", ""))))
+            elif path == "/api/models/use":
+                self._json(self.core.use_model(str(data.get("name", ""))))
+            elif path == "/api/online/test":
+                self._json(self.core.test_online(data))
             elif path == "/api/settings":
                 patch = data.get("patch") if isinstance(data.get("patch"), dict) else data
                 self._json({"ok": True, "state": self.core.patch_settings(patch)})
@@ -275,8 +585,7 @@ class Handler(BaseHTTPRequestHandler):
                 ok = self.core.memory.delete_note(int(data.get("id", 0)))
                 self._json({"ok": ok, "notes": self.core.memory.notes(50)})
             elif path == "/api/clear":
-                self.core.memory.clear_chat()
-                self._json({"ok": True})
+                self._json(self.core.clear_chat(data.get("id")))
             elif path == "/api/shutdown":
                 self.core.shutdown_event.set()
                 self._json({"ok": True})
@@ -285,7 +594,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             elif path == "/api/listen":
                 seconds = float(data.get("seconds", 5))
-                text, err = self.core.listener.record_and_transcribe(max(1.0, min(20.0, seconds)))
+                text, err = self.core.listener.record_and_transcribe(
+                    max(1.0, min(20.0, seconds))
+                )
                 self._json({"ok": not err, "text": text, "error": err})
             elif path == "/api/wake":
                 on = bool(data.get("on"))

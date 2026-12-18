@@ -37,7 +37,7 @@ if ($ollama) {
 } else {
   Write-Host "Ollama not installed (optional)." -ForegroundColor Yellow
   Write-Host "  Download: https://ollama.com/download"
-  Write-Host "  Then run: ollama pull phi3:mini"
+  Write-Host "  Then run: ollama pull qwen2.5:1.5b"
 }
 
 if ($Shortcut) {

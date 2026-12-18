@@ -5,9 +5,10 @@ No third-party dependencies - only urllib - so the base install stays light.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
 from .config import Config
 
@@ -41,12 +42,56 @@ class Ollama:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
 
+    def ready(self) -> bool:
+        try:
+            _get_json(f"{self.base_url}/api/tags")
+            return True
+        except Exception:
+            return False
+
     def list_models(self) -> list[str]:
         try:
             data = _get_json(f"{self.base_url}/api/tags")
             return sorted(m.get("name", "") for m in data.get("models", []) if m.get("name"))
         except Exception:
             return []
+
+    def pull(self, model: str, on_progress: Callable[[dict], None] | None = None) -> None:
+        """Download a model, reporting Ollama's progress lines."""
+        payload = json.dumps({"model": model, "stream": True}).encode("utf-8")
+        req = urllib.request.Request(f"{self.base_url}/api/pull", data=payload, method="POST")
+        req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                for raw in resp:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except Exception:
+                        continue
+                    if data.get("error"):
+                        raise LLMError(str(data["error"]))
+                    if on_progress:
+                        total = int(data.get("total") or 0)
+                        completed = int(data.get("completed") or 0)
+                        percent = round(completed * 100 / total) if total else 0
+                        on_progress(
+                            {
+                                "status": str(data.get("status") or "downloading"),
+                                "percent": max(0, min(100, percent)),
+                                "completed": completed,
+                                "total": total,
+                            }
+                        )
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            raise LLMError(f"HTTP {exc.code}: {detail}") from exc
+        except LLMError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise LLMError(str(exc)) from exc
 
     def chat(self, messages: list[dict], model: str, temperature: float, num_ctx: int) -> str:
         payload = {
@@ -98,12 +143,18 @@ class LLM:
         return self.ollama.list_models()
 
     def local_ready(self) -> bool:
-        return bool(self.local_models())
+        return self.ollama.ready()
+
+    def pull_model(self, name: str, on_progress: Callable[[dict], None] | None = None) -> None:
+        name = (name or "").strip()
+        if not name:
+            raise LLMError("Choose a model to install.")
+        self.ollama.pull(name, on_progress)
 
     def local_chat(self, messages: list[dict]) -> str:
         return self.ollama.chat(
             messages,
-            model=str(self.config.get("model", "phi3:mini")),
+            model=str(self.config.get("model", "qwen2.5:1.5b")),
             temperature=float(self.config.get("temperature", 0.4)),
             num_ctx=int(self.config.get("num_ctx", 2048)),
         )
@@ -128,6 +179,69 @@ class LLM:
             temperature=float(self.config.get("temperature", 0.4)),
             max_tokens=int(self.config.get("max_tokens", 512)),
         )
+
+    def test_online(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        preset: str = "",
+    ) -> dict[str, Any]:
+        """Send one tiny request and report what happened.
+
+        FreeLLMAPI's desktop app sometimes listens on 31415 instead of 3001,
+        so those two local URLs are tried automatically.
+        """
+        base = (base_url or "").strip().rstrip("/")
+        key = (api_key or "").strip()
+        model = (model or "").strip() or "auto"
+        if not base:
+            return {"ok": False, "message": "Enter a base URL first."}
+        if not key:
+            return {"ok": False, "message": "Paste the API key first."}
+
+        candidates = [base]
+        low = base.lower()
+        if preset == "freellmapi" or "127.0.0.1:3001" in low or "localhost:3001" in low:
+            for alt in ("http://127.0.0.1:31415/v1", "http://localhost:3001/v1"):
+                if alt.rstrip("/").lower() != low:
+                    candidates.append(alt)
+
+        errors: list[str] = []
+        for candidate in candidates:
+            started = time.time()
+            try:
+                _post_json(
+                    f"{candidate}/chat/completions",
+                    {
+                        "model": model,
+                        "messages": [{"role": "user", "content": "Reply with the word OK."}],
+                        "temperature": 0,
+                        "max_tokens": 8,
+                    },
+                    headers={"Authorization": f"Bearer {key}"},
+                    timeout=30,
+                )
+                latency = int((time.time() - started) * 1000)
+                return {
+                    "ok": True,
+                    "message": f"Connected to {candidate} in {latency} ms.",
+                    "base_url": candidate,
+                    "model": model,
+                    "latency_ms": latency,
+                }
+            except LLMError as exc:
+                text = str(exc)
+                errors.append(f"{candidate}: {text}")
+                if "HTTP 401" in text or "HTTP 403" in text:
+                    break
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{candidate}: {exc}")
+        return {
+            "ok": False,
+            "message": errors[-1] if errors else "Could not connect.",
+            "errors": errors,
+        }
 
     # ---- public -----------------------------------------------------------
     def chat(self, messages: list[dict]) -> tuple[str, str]:
@@ -161,9 +275,11 @@ class LLM:
     def status(self) -> dict[str, Any]:
         models = self.local_models()
         return {
-            "ollama": bool(models),
+            "ollama": self.ollama.ready(),
             "models": models,
             "model": self.config.get("model"),
+            "ollama_url": self.config.get("ollama_url"),
             "online": self.online_ready(),
+            "online_preset": self.config.get("online.preset"),
             "online_model": self.config.get("online.model"),
         }
